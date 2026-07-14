@@ -1,0 +1,2006 @@
+# Meeting_Queries.html — removed the duplicate inline /speak call inside sendQuestion() (was causing double audio), added a voice/language <select> (English India / Hindi India × Female/Male) next to the TTS toggle, and speakAnswer() now sends voice_id in the /speak body.
+
+
+
+    <!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Meeting Queries</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            height: 100vh;
+            overflow: hidden;
+            box-sizing: border-box;
+            display: flex;
+        }
+
+        /* ── SIDEBAR ─────────────────────────────────── */
+        .sidebar {
+            width: 290px;
+            flex-shrink: 0;
+            background: white;
+            border-radius: 20px 0 0 20px;
+            padding: 20px 15px;
+            overflow-y: auto;
+            max-height: calc(100vh - 40px);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        .sidebar h2 {
+            color: #667eea;
+            margin-bottom: 18px;
+            font-size: 1.2em;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+
+        .task-item {
+            background: white;
+            border: 1.5px solid #e5e7eb;
+            border-radius: 12px;
+            margin-bottom: 10px;
+            overflow: hidden;
+            transition: box-shadow 0.2s;
+        }
+
+        .task-item:hover {
+            box-shadow: 0 4px 12px rgba(102,126,234,0.15);
+        }
+
+        .task-item.selected {
+            border-color: #667eea;
+            box-shadow: 0 4px 16px rgba(102,126,234,0.25);
+        }
+
+        .task-header {
+            padding: 12px 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            background: white;
+            transition: background 0.2s;
+        }
+
+        .task-header:hover { background: #f9fafb; }
+        .task-header.active { background: #eef2ff; }
+
+        .task-header-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .task-icon { font-size: 1.2em; flex-shrink: 0; }
+
+        .task-meta { min-width: 0; }
+
+        .task-name {
+            font-weight: 700;
+            font-size: 0.95em;
+            color: #1f2937;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .task-session-count {
+            font-size: 0.75em;
+            color: #9ca3af;
+            margin-top: 2px;
+        }
+
+        .task-chevron {
+            font-size: 0.75em;
+            color: #9ca3af;
+            transition: transform 0.3s;
+            flex-shrink: 0;
+        }
+
+        .task-chevron.open { transform: rotate(90deg); }
+
+        /* Sessions inside task – read-only list */
+        .task-sessions {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.35s ease;
+            background: #f9fafb;
+            border-top: 1px solid transparent;
+        }
+
+        .task-sessions.expanded {
+            max-height: 800px;
+            border-top-color: #f0f0f0;
+        }
+
+        .sessions-inner { padding: 8px 10px 10px; }
+
+        .session-readonly-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 10px;
+            border-radius: 8px;
+            margin-bottom: 4px;
+            background: white;
+            border: 1px solid #e5e7eb;
+        }
+
+        .session-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #667eea;
+            flex-shrink: 0;
+        }
+
+        .session-readonly-name {
+            font-size: 0.82em;
+            color: #4b5563;
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .session-result-badge {
+            font-size: 0.7em;
+            background: #eef2ff;
+            color: #6366f1;
+            padding: 2px 7px;
+            border-radius: 10px;
+            white-space: nowrap;
+            display:none;
+        }
+
+        /* Select Task Button */
+        .select-task-row {
+            padding: 10px 10px 12px;
+            border-top: 1px solid #f0f0f0;
+        }
+
+        .select-task-btn {
+            width: 100%;
+            padding: 10px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.88em;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.25s;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            letter-spacing: 0.3px;
+        }
+
+        .select-task-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102,126,234,0.4);
+        }
+
+        .select-task-btn.already-selected {
+            background: linear-gradient(135deg, #28a745 0%, #20873a 100%);
+        }
+
+        .no-tasks-msg {
+            text-align: center;
+            padding: 30px 15px;
+            color: #9ca3af;
+            font-size: 0.9em;
+        }
+
+        /* ── MAIN CONTAINER ──────────────────────────── */
+        .main-container {
+            flex: 1;
+            background: white;
+            border-radius: 0 20px 20px 0;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 28px 30px;
+            text-align: center;
+            position: relative;
+        }
+
+        .header h1 { font-size: 2.2em; margin-bottom: 6px; }
+        .header p { font-size: 0.9em; opacity: 0.85; }
+
+        .back-btn {
+            position: absolute;
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: 2px solid white;
+            padding: 8px 18px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9em;
+            transition: all 0.3s;
+        }
+
+        .back-btn:hover { background: white; color: #667eea; }
+
+        .content-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* ── STATES ──────────────────────────────────── */
+        .empty-state {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #9ca3af;
+            padding: 40px;
+            text-align: center;
+        }
+
+        .empty-state-icon { font-size: 4.5em; margin-bottom: 16px; opacity: 0.35; }
+        .empty-state h3 { font-size: 1.3em; color: #6b7280; margin-bottom: 8px; }
+        .empty-state p { font-size: 0.95em; }
+
+        .preparing-state {
+            flex: 1;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+
+        .preparing-state.active { display: flex; }
+
+        .spinner {
+            width: 56px;
+            height: 56px;
+            border: 4px solid #f0f0f0;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+            margin-bottom: 18px;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .preparing-message { font-size: 1.15em; color: #667eea; font-weight: 700; margin-bottom: 8px; }
+        .preparing-detail { font-size: 0.88em; color: #9ca3af; }
+
+        /* ── READY STATE ─────────────────────────────── */
+        .ready-state {
+            flex: 1;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .ready-state.active { display: flex; }
+
+        /* Task info bar */
+        .task-info-bar {
+            padding: 14px 24px;
+            background: #f8f9fa;
+            border-bottom: 2px solid #e9ecef;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .task-info-name {
+            font-size: 1.1em;
+            font-weight: 700;
+            color: #1f2937;
+        }
+
+        .task-sessions-badge {
+            background: #eef2ff;
+            color: #6366f1;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.82em;
+            font-weight: 700;
+        }
+
+        .ready-badge {
+            background: #d1fae5;
+            color: #065f46;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.82em;
+            font-weight: 700;
+        }
+
+        /* ── GLOBAL SUMMARIES COLLAPSIBLE PANEL ─────── */
+        .summaries-panel {
+            border-bottom: 2px solid #e9ecef;
+            background: white;
+            display:none;
+        }
+
+        .summaries-toggle-btn {
+            width: 100%;
+            padding: 12px 24px;
+            background: white;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.95em;
+            font-weight: 600;
+            color: #374151;
+            transition: background 0.2s;
+            border-bottom: 1px solid transparent;
+        }
+
+        .summaries-toggle-btn:hover { background: #f9fafb; }
+
+        .summaries-toggle-btn.open {
+            background: #faf5ff;
+            border-bottom-color: #e9ecef;
+            color: #667eea;
+        }
+
+        .summaries-toggle-icon {
+            font-size: 0.8em;
+            transition: transform 0.3s;
+            color: #9ca3af;
+        }
+
+        .summaries-toggle-icon.open { transform: rotate(90deg); }
+
+        .summaries-count-badge {
+            background: #eef2ff;
+            color: #6366f1;
+            padding: 2px 9px;
+            border-radius: 12px;
+            font-size: 0.78em;
+            font-weight: 700;
+            margin-left: auto;
+        }
+
+        .summaries-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s ease;
+        }
+
+        .summaries-content.open { max-height: 480px; overflow-y: auto; }
+
+        .summaries-inner { padding: 16px 24px 20px; }
+
+        /* Individual session summary card */
+        .summary-card {
+            border: 1.5px solid #e5e7eb;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+
+        .summary-card-header {
+            padding: 10px 14px;
+            background: #f8f9fa;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+        }
+
+        .summary-card-header:hover { background: #f0f4ff; }
+
+        .source-label {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 0.75em;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .summary-card-title {
+            font-size: 0.88em;
+            font-weight: 600;
+            color: #374151;
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .summary-card-chevron {
+            font-size: 0.72em;
+            color: #9ca3af;
+            transition: transform 0.3s;
+        }
+
+        .summary-card-chevron.open { transform: rotate(90deg); }
+
+        .summary-card-body {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.35s ease;
+        }
+
+        .summary-card-body.open { max-height: 300px; overflow-y: auto; }
+
+        .summary-card-text {
+            padding: 14px;
+            font-size: 0.85em;
+            line-height: 1.75;
+            color: #374151;
+            background: white;
+        }
+
+        .no-summary-msg {
+            padding: 14px;
+            font-size: 0.85em;
+            color: #9ca3af;
+            font-style: italic;
+            background: white;
+        }
+
+        /* ── CHAT AREA ───────────────────────────────── */
+        .chat-area {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 28px;
+            background: #fdfdfd;
+        }
+
+        .chat-message {
+            margin-bottom: 18px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .chat-message.user { align-items: flex-end; }
+        .chat-message.assistant { align-items: flex-start; }
+
+        .message-bubble {
+            max-width: 78%;
+            padding: 13px 18px;
+            border-radius: 18px;
+            line-height: 1.65;
+            word-wrap: break-word;
+            font-size: 0.95em;
+        }
+
+        .chat-message.user .message-bubble {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+
+        .chat-message.assistant .message-bubble {
+            background: #f3f4f6;
+            color: #1f2937;
+            border-bottom-left-radius: 4px;
+        }
+
+        .message-bubble.error {
+            background: #fef2f2;
+            color: #dc2626;
+        }
+
+        .message-meta {
+            font-size: 0.72em;
+            color: #9ca3af;
+            margin-top: 5px;
+            padding: 0 6px;
+        }
+
+        /* ── CITATIONS ───────────────────────────────── */
+        .citation-tag {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea22, #764ba222);
+            border: 1px solid #667eea55;
+            color: #4338ca;
+            padding: 1px 8px;
+            border-radius: 10px;
+            font-size: 0.78em;
+            font-weight: 700;
+            margin: 0 2px;
+            cursor: default;
+            transition: background 0.2s;
+        }
+
+        .citation-tag:hover {
+            background: linear-gradient(135deg, #667eea44, #764ba244);
+        }
+
+        /* Citations summary box below assistant bubble */
+        .citations-box {
+            max-width: 78%;
+            margin-top: 7px;
+            padding: 10px 14px;
+            background: #f0f4ff;
+            border-left: 3px solid #667eea;
+            border-radius: 0 8px 8px 8px;
+            font-size: 0.82em;
+            color: #374151;
+        }
+
+        .citations-box-title {
+            font-weight: 700;
+            color: #667eea;
+            margin-bottom: 6px;
+            font-size: 0.9em;
+        }
+
+        .citation-source-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        .citation-source-label {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 1px 8px;
+            border-radius: 10px;
+            font-size: 0.8em;
+            font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .citation-source-name {
+            color: #4b5563;
+            font-size: 0.92em;
+        }
+
+        /* Loading indicator */
+        .loading-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 13px 18px;
+            background: #f3f4f6;
+            border-radius: 18px;
+            border-bottom-left-radius: 4px;
+            max-width: 180px;
+        }
+
+        .loading-text { font-size: 0.9em; color: #6b7280; }
+
+        .loading-dots { display: flex; gap: 4px; }
+
+        .loading-dot {
+            width: 7px;
+            height: 7px;
+            background: #667eea;
+            border-radius: 50%;
+            animation: bounce 1.3s infinite ease-in-out both;
+        }
+
+        .loading-dot:nth-child(1) { animation-delay: -0.32s; }
+        .loading-dot:nth-child(2) { animation-delay: -0.16s; }
+
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); opacity: 0.5; }
+            40% { transform: scale(1); opacity: 1; }
+        }
+
+        /* ── INPUT AREA ──────────────────────────────── */
+        .input-area {
+            padding: 16px 24px;
+            background: #f8f9fa;
+            border-top: 2px solid #e9ecef;
+        }
+
+        .input-container {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+.input-wrapper {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.question-input {
+    width: 100%;
+    padding: 12px 45px 12px 20px;
+    border: 2px solid #e0e0e0;
+    border-radius: 25px;
+    font-size: 0.97em;
+    outline: none;
+    font-family: inherit;
+    transition: border-color 0.25s, border-color 0.25s;
+    background: white;
+    box-sizing: border-box;
+}
+
+.question-input:focus { border-color: #667eea; }
+.question-input:disabled { background: #f5f5f5; cursor: not-allowed; }
+.question-input.recording { border-color: #dc3545; }
+
+        .send-btn {
+            padding: 12px 28px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            font-weight: 700;
+            font-size: 0.95em;
+            cursor: pointer;
+            transition: all 0.25s;
+            white-space: nowrap;
+        }
+
+        .send-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102,126,234,0.4);
+        }
+
+        .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .clear-btn {
+            padding: 10px 18px;
+            background: transparent;
+            color: #9ca3af;
+            border: 1.5px solid #e0e0e0;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.88em;
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+
+        .clear-btn:hover { background: #f5f5f5; color: #6b7280; }
+
+.mic-btn {
+    position: absolute;
+    right: 14px;
+    background: none;
+    border: none;
+    font-size: 1.2em;
+    cursor: pointer;
+    color: #9ca3af;
+    padding: 0;
+    line-height: 1;
+    transition: all 0.2s;
+}
+.mic-btn:hover { color: #667eea; transform: scale(1.15); }
+.mic-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+.mic-btn.recording {
+    color: #dc3545;
+    animation: pulse 1s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.5; }
+}
+    </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════ SIDEBAR -->
+<div class="sidebar">
+    <h2>📋 Tasks</h2>
+    <div id="taskList">
+        <div style="text-align:center;padding:30px 15px;color:#9ca3af;font-size:0.9em;">Loading...</div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════ MAIN PANEL -->
+<div class="main-container">
+    <div class="header">
+        <button class="back-btn" onclick="goBack()">← Back</button>
+        <h1> Chat Assistant</h1>
+        <p>Ask questions about your meetings</p>
+    </div>
+
+    <div class="content-area">
+
+        <!-- EMPTY STATE -->
+        <div id="emptyState" class="empty-state">
+            <div class="empty-state-icon"></div>
+            <h3>Select a Task to Query</h3>
+            <p>Choose a task from the sidebar to start asking questions about its meetings.</p>
+        </div>
+
+        <!-- PREPARING STATE -->
+        <div id="preparingState" class="preparing-state">
+            <div class="spinner"></div>
+            <div class="preparing-message">Preparing Task...</div>
+            <div class="preparing-detail" id="preparingDetail">Checking summaries...</div>
+        </div>
+
+        <!-- READY STATE -->
+        <div id="readyState" class="ready-state">
+
+            <!-- Task info bar -->
+            <div class="task-info-bar">
+                <span style="font-size:1.3em;">📁</span>
+                <span class="task-info-name" id="taskInfoName">—</span>
+                <span class="task-sessions-badge" id="taskSessionsBadge">0 sessions</span>
+                <span class="ready-badge">✔️ Ready</span>
+            </div>
+
+            <!-- Global Summaries collapsible panel -->
+            <div class="summaries-panel">
+                <button class="summaries-toggle-btn" id="summariesToggleBtn" onclick="toggleSummariesPanel()">
+                    <span>📚</span>
+                    <span>View Session Summaries</span>
+                    <span class="summaries-count-badge" id="summariesCountBadge">0</span>
+                    <span class="summaries-toggle-icon" id="summariesToggleIcon">▶</span>
+                </button>
+                <div class="summaries-content" id="summariesContent">
+                    <div class="summaries-inner" id="summariesInner">
+                        <!-- Session summary cards rendered here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat area -->
+            <div id="chatArea" class="chat-area">
+                <!-- Chat messages appear here -->
+            </div>
+
+            <!-- Input area -->
+<div class="input-container">
+    <div class="input-wrapper">
+        <input
+            type="text"
+            id="questionInput"
+            class="question-input"
+            placeholder="Ask Questions by typing or speaking using a microphone"
+            onkeypress="handleKeyPress(event)"
+        />
+        <button class="mic-btn" id="micBtn" onclick="toggleMicRecording()">🎙️</button>
+    </div>
+    <button class="send-btn" id="sendBtn" onclick="sendQuestion()">Send ➤</button>
+    <button class="clear-btn" onclick="clearChat()">Clear</button>
+</div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════════
+let userTasks          = [];
+let selectedTaskId     = null;
+let selectedTaskName   = null;
+let selectedSessionIds = [];          // ordered list of session IDs under selected task
+let sessionSummaries   = [];          // [{session_id, session_name, summary_text, source_label}]
+let chatHistory        = [];
+let summariesPanelOpen = false;
+let lastContextKey     = null;
+
+const serverUrl = '';
+// ── Mic recording state ──
+let isMicRecording   = false;
+let micAudioContext  = null;
+let micAudioInput    = null;
+let micProcessor     = null;
+let micStreamRef     = null;
+let micBufferData        = [];
+let micAutoChunkInterval = null;
+
+// ═══════════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════════
+window.onload = async function () {
+    await loadUserTasks();
+};
+
+function goBack() {
+    window.location.href = '/';
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// LOAD & RENDER TASKS
+// ═══════════════════════════════════════════════════════════════════
+async function loadUserTasks() {
+    try {
+        const res  = await fetch('/user_tasks');
+        const data = await res.json();
+        if (data.status === 'success') {
+            userTasks = data.tasks;
+            renderTasks();
+        }
+    } catch (err) {
+        document.getElementById('taskList').innerHTML =
+            '<div style="text-align:center;padding:20px;color:#dc3545;">Failed to load tasks</div>';
+    }
+}
+
+function renderTasks() {
+    const taskList = document.getElementById('taskList');
+
+    if (!userTasks || userTasks.length === 0) {
+        taskList.innerHTML = `<div class="no-tasks-msg">No tasks found.<br>Create a task in Discussion Summary first.</div>`;
+        return;
+    }
+
+    taskList.innerHTML = userTasks.map(task => {
+        const sessions      = task.sessions || [];
+        const isExpanded    = false;  // default collapsed; toggled by click
+        const isSelected    = selectedTaskId === task.task_id;
+
+        return `
+        <div class="task-item ${isSelected ? 'selected' : ''}" id="task-item-${task.task_id}">
+            <!-- Task header row -->
+            <div class="task-header ${isSelected ? 'active' : ''}"
+                 onclick="toggleTaskExpand('${task.task_id}')">
+                <div class="task-header-left">
+                    <span class="task-icon">📁</span>
+                    <div class="task-meta">
+                        <div class="task-name" title="${escapeHtml(task.task_name)}">${escapeHtml(task.task_name)}</div>
+                        <div class="task-session-count">${sessions.length} session${sessions.length !== 1 ? 's' : ''}</div>
+                    </div>
+                </div>
+                <span class="task-chevron" id="chevron-${task.task_id}">▶</span>
+            </div>
+
+            <!-- Sessions list (read-only) + Select button -->
+            <div class="task-sessions" id="task-sessions-${task.task_id}">
+                <div class="sessions-inner">
+                    ${sessions.length === 0
+                        ? '<div style="text-align:center;padding:10px;color:#9ca3af;font-size:0.82em;">No sessions yet</div>'
+                        : sessions.map((s, idx) => `
+                            <div class="session-readonly-item">
+                                <div class="session-dot"></div>
+                                <div class="session-readonly-name" title="${escapeHtml(s.session_name)}">
+                                    ${escapeHtml(s.session_name)}
+                                </div>
+                                <span class="session-result-badge">${s.result_count} results</span>
+                            </div>
+                        `).join('')
+                    }
+                </div>
+                <div class="select-task-row">
+                    <button
+                        class="select-task-btn ${isSelected ? 'already-selected' : ''}"
+                        onclick="event.stopPropagation(); selectTask('${task.task_id}', '${escapeHtmlAttr(task.task_name)}')">
+                        ${isSelected ? '✔️ Task Selected' : ' Select This Task'}
+                    </button>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+
+    // Re-open expanded tasks after re-render
+    document.querySelectorAll('.task-sessions').forEach(el => {
+        const taskId = el.id.replace('task-sessions-', '');
+        if (document.getElementById(`chevron-${taskId}`)?.classList.contains('open')) {
+            el.classList.add('expanded');
+        }
+    });
+
+    // Keep selected task expanded
+    if (selectedTaskId) {
+        const sessions = document.getElementById(`task-sessions-${selectedTaskId}`);
+        const chevron  = document.getElementById(`chevron-${selectedTaskId}`);
+        if (sessions) sessions.classList.add('expanded');
+        if (chevron)  chevron.classList.add('open');
+    }
+}
+
+// Toggle expand/collapse of a task's session list
+function toggleTaskExpand(taskId) {
+    const sessions = document.getElementById(`task-sessions-${taskId}`);
+    const chevron  = document.getElementById(`chevron-${taskId}`);
+    if (!sessions) return;
+
+    const isOpen = sessions.classList.contains('expanded');
+    sessions.classList.toggle('expanded', !isOpen);
+    chevron.classList.toggle('open', !isOpen);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SELECT TASK & PREPARE
+// ═══════════════════════════════════════════════════════════════════
+async function selectTask(taskId, taskName) {
+    const task     = userTasks.find(t => t.task_id === taskId);
+    const sessions = task ? (task.sessions || []) : [];
+
+    if (sessions.length === 0) {
+        alert('⚠️ This task has no sessions yet. Please record a meeting first.');
+        return;
+    }
+
+    selectedTaskId     = taskId;
+    selectedTaskName   = taskName;
+    selectedSessionIds = sessions.map(s => s.session_id);
+
+    // Expand this task in sidebar & refresh rendering
+    renderTasks();
+    const sessEl = document.getElementById(`task-sessions-${taskId}`);
+    const chevEl = document.getElementById(`chevron-${taskId}`);
+    if (sessEl) sessEl.classList.add('expanded');
+    if (chevEl) chevEl.classList.add('open');
+
+    await prepareSessions(sessions);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PREPARE SESSIONS — skip existing global summaries, only generate missing
+// ═══════════════════════════════════════════════════════════════════
+async function prepareSessions(sessions) {
+    showPreparingState();
+    sessionSummaries = [];
+
+    try {
+        const total = sessions.length;
+
+        for (let i = 0; i < sessions.length; i++) {
+            const session     = sessions[i];
+            const sourceLabel = `SOURCE ${i + 1}`;
+            updatePreparingDetail(`Checking session ${i + 1} of ${total}: ${session.session_name}...`);
+
+            // 1️⃣ Check if global summary already exists (skip regeneration)
+            const checkRes  = await fetch(`/check_global_summary/${session.session_id}`);
+            const checkData = await checkRes.json();
+
+            let summaryText = null;
+
+            if (checkData.exists) {
+                // ✅ Already exists — just fetch it, no regeneration needed
+                console.log(`✅ Existing global summary found for: ${session.session_name}`);
+                updatePreparingDetail(`Loading existing summary for: ${session.session_name}`);
+
+                const fetchRes  = await fetch(`/get_global_summary/${session.session_id}`);
+                const fetchData = await fetchRes.json();
+                if (fetchData.status === 'success') {
+                    summaryText = fetchData.summary.summary_text;
+                }
+
+            } else {
+                // ⚙️ No existing summary — fetch session results first
+                const sessionRes  = await fetch(`/discussion_session/${session.session_id}`);
+                const sessionData = await sessionRes.json();
+
+                if (sessionData.status === 'success' && sessionData.session.results?.length > 0) {
+                    const results = sessionData.session.results;
+                    const texts   = results.map(r => r.result_text);
+
+                    if (results.length === 1) {
+                        // ── Single result — use it directly, no Ollama needed ──
+                        console.log(`⚡ Single result session — using directly: ${session.session_name}`);
+                        updatePreparingDetail(`Loading result for: ${session.session_name}...`);
+
+                        summaryText = texts[0];
+
+                        // Save as global summary so next visit skips this step too
+                        try {
+                            await fetch('/save_global_summary_auto', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    session_id:        session.session_id,
+                                    summary_text:      summaryText,
+                                    is_auto_generated: true
+                                })
+                            });
+                            console.log(`✅ Single result saved as global summary: ${session.session_name}`);
+                        } catch (saveErr) {
+                            console.warn(`⚠️ Could not save single result as global summary: ${saveErr.message}`);
+                        }
+
+                    } else {
+                        // ── Multiple results — generate global summary via Voxtral ──
+                        console.log(`⚙️ Generating global summary for: ${session.session_name}`);
+                        updatePreparingDetail(`Generating summary for: ${session.session_name}...`);
+
+                        const summaryRes = await fetch('/global_summary', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                texts:      texts,
+                                session_id: session.session_id
+                            })
+                        });
+                        const summaryData = await summaryRes.json();
+
+                        if (summaryData.status === 'success') {
+                            summaryText = summaryData.global_summary;
+
+                            if (!summaryData.saved_to_db) {
+                                // Fallback only if server-side save failed
+                                try {
+                                    await fetch('/save_global_summary_auto', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                            session_id:        session.session_id,
+                                            summary_text:      summaryText,
+                                            is_auto_generated: true
+                                        })
+                                    });
+                                    console.log(`✅ Global summary saved via fallback: ${session.session_name}`);
+                                } catch (saveErr) {
+                                    console.warn(`⚠️ Fallback save failed: ${saveErr.message}`);
+                                }
+                            } else {
+                                console.log(`✅ Generated & saved global summary: ${session.session_name}`);
+                            }
+                        }
+                    }
+
+                } else {
+                    console.warn(`⚠️ No results in session: ${session.session_name} — skipping`);
+                }
+            }
+
+            // Store summary (even if null — shown as 'not available')
+            sessionSummaries.push({
+                session_id:   session.session_id,
+                session_name: session.session_name,
+                source_label: sourceLabel,
+                summary_text: summaryText
+            });
+        }
+
+        // Determine context key for chat reset
+        const newContextKey = selectedSessionIds.slice().sort().join(',');
+        if (newContextKey !== lastContextKey) {
+            document.getElementById('chatArea').innerHTML = '';
+            chatHistory  = [];
+            lastContextKey = newContextKey;
+        }
+
+        showReadyState();
+
+    } catch (err) {
+        console.error('Error preparing sessions:', err);
+        alert('Error preparing sessions: ' + err.message);
+        showEmptyState();
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SUMMARIES PANEL
+// ═══════════════════════════════════════════════════════════════════
+function renderSummariesPanel() {
+    const inner = document.getElementById('summariesInner');
+    const badge = document.getElementById('summariesCountBadge');
+    const available = sessionSummaries.filter(s => s.summary_text);
+
+    badge.textContent = `${available.length} / ${sessionSummaries.length}`;
+
+    if (sessionSummaries.length === 0) {
+        inner.innerHTML = '<div style="text-align:center;color:#9ca3af;font-size:0.88em;padding:10px;">No summaries available.</div>';
+        return;
+    }
+
+    inner.innerHTML = sessionSummaries.map((s, idx) => `
+        <div class="summary-card">
+            <div class="summary-card-header" onclick="toggleSummaryCard(${idx})">
+                <span class="source-label">${s.source_label}</span>
+                <span class="summary-card-title" title="${escapeHtml(s.session_name)}">${escapeHtml(s.session_name)}</span>
+                <span class="summary-card-chevron" id="sumcard-chevron-${idx}">▶</span>
+            </div>
+            <div class="summary-card-body" id="sumcard-body-${idx}">
+                ${s.summary_text
+                    ? `<div class="summary-card-text">${formatTextToHTML(s.summary_text)}</div>`
+                    : `<div class="no-summary-msg">No summary available for this session.</div>`
+                }
+            </div>
+        </div>
+    `).join('');
+}
+
+function toggleSummaryCard(idx) {
+    const body    = document.getElementById(`sumcard-body-${idx}`);
+    const chevron = document.getElementById(`sumcard-chevron-${idx}`);
+    const isOpen  = body.classList.contains('open');
+    body.classList.toggle('open', !isOpen);
+    chevron.classList.toggle('open', !isOpen);
+}
+
+function toggleSummariesPanel() {
+    summariesPanelOpen = !summariesPanelOpen;
+    const content   = document.getElementById('summariesContent');
+    const icon      = document.getElementById('summariesToggleIcon');
+    const btn       = document.getElementById('summariesToggleBtn');
+
+    content.classList.toggle('open', summariesPanelOpen);
+    icon.classList.toggle('open', summariesPanelOpen);
+    btn.classList.toggle('open', summariesPanelOpen);
+
+    if (summariesPanelOpen) renderSummariesPanel();
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// MIC → QUESTION INPUT
+// ═══════════════════════════════════════════════════════════════════
+function startMicAutoChunking() {
+    stopMicAutoChunking();
+    micAutoChunkInterval = setInterval(() => {
+        if (isMicRecording && micBufferData.length > 0) {
+            processMicChunk();
+        }
+    }, 5000);
+}
+
+function stopMicAutoChunking() {
+    if (micAutoChunkInterval) {
+        clearInterval(micAutoChunkInterval);
+        micAutoChunkInterval = null;
+    }
+}
+
+async function processMicChunk() {
+    // Take current buffer and clear immediately so mic keeps collecting new audio
+    const chunksToProcess = [...micBufferData];
+    micBufferData = [];
+
+    if (chunksToProcess.length === 0) return;
+
+    const sampleRate = micAudioContext ? micAudioContext.sampleRate : 48000;
+
+    let totalLength = 0;
+    for (const chunk of chunksToProcess) totalLength += chunk.length;
+    const merged = new Float32Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunksToProcess) { merged.set(chunk, offset); offset += chunk.length; }
+
+    // ── SNR + RMS Filter ────────────────────────────────────────────
+    // Step 1: Estimate noise floor from first 10% of chunk (background noise)
+    const noiseFrameEnd = Math.floor(merged.length * 0.10);
+    let noiseSum = 0;
+    for (let i = 0; i < noiseFrameEnd; i++) {
+        noiseSum += merged[i] * merged[i];
+    }
+    const noisePower = noiseSum / noiseFrameEnd || 1e-10;  // avoid divide by zero
+
+    // Step 2: RMS of entire chunk
+    let signalSum = 0;
+    for (let i = 0; i < merged.length; i++) {
+        signalSum += merged[i] * merged[i];
+    }
+    const signalPower = signalSum / merged.length;
+    const rms = Math.sqrt(signalPower);
+
+    // Step 3: SNR = signal power / noise floor power
+    const snr = signalPower / noisePower;
+
+    // Step 4: Both must pass — silence blocked by RMS, noise blocked by SNR
+    if (rms <= 0.001 || snr < 2.0) {
+        console.log(`🔇 Mic chunk skipped — RMS: ${rms.toFixed(4)}, SNR: ${snr.toFixed(2)}`);
+        return;
+    }
+    // ── End SNR + RMS Filter ────────────────────────────────────────
+
+    const wavBlob  = encodeWAV(merged, sampleRate, 16000);
+    const formData = new FormData();
+    formData.append('file', wavBlob, `question_${Date.now()}.wav`);
+    formData.append('mode', 'Transcription');
+    formData.append('summary_length', 'Medium');
+
+    try {
+        const res  = await fetch(`${serverUrl}/process_audio`, { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.job_id) {
+            pollMicJob(data.job_id);   // fire and forget — mic keeps recording
+        }
+    } catch (err) {
+        console.warn('Mic chunk send failed: ' + err.message);
+    }
+}
+
+async function toggleMicRecording() {
+    if (!isMicRecording) {
+        // ── START ──
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
+            });
+            micStreamRef   = stream;
+            micBufferData  = [];
+
+            const audioTrack   = stream.getAudioTracks()[0];
+            const micSampleRate = audioTrack.getSettings().sampleRate || 48000;
+
+            micAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+            micAudioInput   = micAudioContext.createMediaStreamSource(stream);
+            micProcessor    = micAudioContext.createScriptProcessor(4096, 1, 1);
+
+            micProcessor.onaudioprocess = function(e) {
+                if (isMicRecording) {
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    micBufferData.push(new Float32Array(inputData));
+                }
+            };
+
+            micAudioInput.connect(micProcessor);
+            micProcessor.connect(micAudioContext.destination);
+
+            isMicRecording = true;
+            startMicAutoChunking();
+            const micBtn = document.getElementById('micBtn');
+            document.getElementById('questionInput').classList.add('recording');
+            micBtn.textContent = '⏹Stop';
+
+        } catch (err) {
+            alert('Microphone access denied: ' + err.message);
+        }
+
+    } else {
+        // ── STOP ──
+        isMicRecording = false;
+        stopMicAutoChunking();
+
+        const micBtn = document.getElementById('micBtn');
+        document.getElementById('questionInput').classList.remove('recording');
+        micBtn.textContent = '⏳';
+        micBtn.disabled    = true;
+
+        // Disconnect audio
+        try { micProcessor.disconnect(); } catch(e) {}
+        try { micAudioInput.disconnect(); } catch(e) {}
+        try { micStreamRef.getTracks().forEach(t => t.stop()); } catch(e) {}
+
+        // Send only remaining buffer after last auto-chunk
+        if (micBufferData.length > 0) {
+            const sampleRate = micAudioContext ? micAudioContext.sampleRate : 48000;
+
+            let totalLength = 0;
+            for (const chunk of micBufferData) totalLength += chunk.length;
+            const merged = new Float32Array(totalLength);
+            let offset = 0;
+            for (const chunk of micBufferData) { merged.set(chunk, offset); offset += chunk.length; }
+
+            // ── SNR + RMS Filter — final chunk ──────────────────────────────
+            const noiseFrameEnd = Math.floor(merged.length * 0.10);
+            let noiseSum = 0;
+            for (let i = 0; i < noiseFrameEnd; i++) {
+                noiseSum += merged[i] * merged[i];
+            }
+            const noisePower  = noiseSum / noiseFrameEnd || 1e-10;
+            let signalSum = 0;
+            for (let i = 0; i < merged.length; i++) {
+                signalSum += merged[i] * merged[i];
+            }
+            const signalPower = signalSum / merged.length;
+            const rms = Math.sqrt(signalPower);
+            const snr = signalPower / noisePower;
+
+            if (rms <= 0.001 || snr < 2.0) {
+                console.log(`🔇 Final mic chunk skipped — RMS: ${rms.toFixed(4)}, SNR: ${snr.toFixed(2)}`);
+                micBtn.textContent = '🎙️';
+                micBtn.disabled    = false;
+                return;
+            }
+            // ── End SNR + RMS Filter ────────────────────────────────────────
+
+            const wavBlob  = encodeWAV(merged, sampleRate, 16000);
+            const formData = new FormData();
+            formData.append('file', wavBlob, `question_${Date.now()}.wav`);
+            formData.append('mode', 'Transcription');
+            formData.append('summary_length', 'Medium');
+
+            try {
+                const res  = await fetch(`${serverUrl}/process_audio`, { method: 'POST', body: formData });
+                const data = await res.json();
+                if (data.job_id) {
+                    await pollMicJob(data.job_id);
+                }
+            } catch (err) {
+                alert('Mic transcription failed: ' + err.message);
+            }
+        }
+
+        micBtn.textContent = '🎙️';
+        micBtn.disabled    = false;
+    }
+}
+
+function encodeWAV(samples, inputSampleRate, outputSampleRate) {
+    let resampledData;
+    if (inputSampleRate !== outputSampleRate) {
+        const ratio     = inputSampleRate / outputSampleRate;
+        const newLength = Math.round(samples.length / ratio);
+        resampledData   = new Float32Array(newLength);
+        for (let i = 0; i < newLength; i++) {
+            const srcIndex      = i * ratio;
+            const srcIndexFloor = Math.floor(srcIndex);
+            const srcIndexCeil  = Math.min(srcIndexFloor + 1, samples.length - 1);
+            const t             = srcIndex - srcIndexFloor;
+            resampledData[i]    = samples[srcIndexFloor] * (1 - t) + samples[srcIndexCeil] * t;
+        }
+    } else {
+        resampledData = samples;
+    }
+    const buffer = new ArrayBuffer(44 + resampledData.length * 2);
+    const view   = new DataView(buffer);
+    writeString(view, 0,  'RIFF');
+    view.setUint32(4,  36 + resampledData.length * 2, true);
+    writeString(view, 8,  'WAVE');
+    writeString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1,  true);
+    view.setUint16(22, 1,  true);
+    view.setUint32(24, outputSampleRate, true);
+    view.setUint32(28, outputSampleRate * 2, true);
+    view.setUint16(32, 2,  true);
+    view.setUint16(34, 16, true);
+    writeString(view, 36, 'data');
+    view.setUint32(40, resampledData.length * 2, true);
+    floatTo16BitPCM(view, 44, resampledData);
+    return new Blob([view], { type: 'audio/wav' });
+}
+
+function writeString(view, offset, string) {
+    for (let i = 0; i < string.length; i++)
+        view.setUint8(offset + i, string.charCodeAt(i));
+}
+
+function floatTo16BitPCM(view, offset, input) {
+    for (let i = 0; i < input.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, input[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+}
+
+async function pollMicJob(jobId) {
+    while (true) {
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+            const res  = await fetch(`${serverUrl}/job_status/${jobId}`);
+            const data = await res.json();
+
+            if (data.status === 'completed') {
+                // Strip [TRANSCRIPTION] header — same as Dictation.html
+                const cleanText = data.result.replace(/\[TRANSCRIPTION\]\s*/g, '').trim();
+                const input     = document.getElementById('questionInput');
+                // Append if something already typed, else just set
+                input.value = input.value ? input.value + ' ' + cleanText : cleanText;
+                input.focus();
+                return;
+            } else if (data.status === 'error') {
+                alert('Transcription error: ' + (data.error || 'Unknown error'));
+                return;
+            }
+            // still processing → keep polling
+        } catch (err) {
+            alert('Polling error: ' + err.message);
+            return;
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CHAT / Q&A
+// ═══════════════════════════════════════════════════════════════════
+function handleKeyPress(event) {
+    if (event.key === 'Enter') sendQuestion();
+}
+async function sendQuestion() {
+
+    const input = document.getElementById('questionInput');
+    const question = input.value.trim();
+
+    if (!question) return;
+
+    if (!selectedTaskId || selectedSessionIds.length === 0) {
+        alert('Please select a task first.');
+        return;
+    }
+
+    if (isMicRecording) {
+        await toggleMicRecording();
+    }
+
+    input.disabled = true;
+    document.getElementById('sendBtn').disabled = true;
+
+    addMessageToChat('user', question);
+
+    input.value = '';
+
+    const loadingId = addLoadingIndicator();
+
+    try {
+
+        const res = await fetch('/ask_question', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                question: question,
+                session_ids: selectedSessionIds,
+                context_name: selectedTaskName,
+                session_labels: sessionSummaries.map(s => ({
+                    session_id: s.session_id,
+                    source_label: s.source_label
+                }))
+            })
+        });
+
+        const data = await res.json();
+
+        removeLoadingIndicator(loadingId);
+
+        if (data.status === 'success') {
+
+            // NOTE: TTS playback is handled automatically by the
+            // addAssistantMessage() override further down in this file
+            // (it calls speakAnswer() after rendering the message).
+            // Do NOT also call /speak here — that caused every answer
+            // to be spoken twice.
+            addAssistantMessage(
+                data.answer,
+                data.source_sessions || []
+            );
+
+        } else {
+
+            throw new Error(
+                data.detail ||
+                'Failed to get answer'
+            );
+
+        }
+
+    } catch (err) {
+
+        removeLoadingIndicator(loadingId);
+
+        addMessageToChat(
+            'assistant',
+            `Error: ${err.message}`,
+            true
+        );
+
+    } finally {
+
+        input.disabled = false;
+
+        document.getElementById(
+            'sendBtn'
+        ).disabled = false;
+
+        input.focus();
+
+    }
+}
+// Render assistant message with citation parsing
+function addAssistantMessage(rawAnswer, sourceSessions) {
+    const chatArea  = document.getElementById('chatArea');
+    const msgDiv    = document.createElement('div');
+    msgDiv.className = 'chat-message assistant';
+
+    // Parse [SOURCE N] tags in the answer text
+    const bubble    = document.createElement('div');
+    bubble.className = 'message-bubble';
+    bubble.innerHTML = parseCitations(rawAnswer);
+    msgDiv.appendChild(bubble);
+
+    // Citations summary box
+    if (sourceSessions && sourceSessions.length > 0) {
+        // Determine which SOURCE labels appear in the answer
+        const usedLabels = extractUsedSourceLabels(rawAnswer);
+
+        const citBox = document.createElement('div');
+        citBox.className = 'citations-box';
+
+        const title = document.createElement('div');
+        title.className = 'citations-box-title';
+        title.textContent = '📌 Answer sourced from:';
+        citBox.appendChild(title);
+
+        // Show all source sessions that contributed (matched by source_sessions from backend)
+        sourceSessions.forEach(ss => {
+            // Find source label from our sessionSummaries map
+            const match = sessionSummaries.find(s => s.session_id === ss.session_id);
+            const label = match ? match.source_label : '—';
+
+            const row = document.createElement('div');
+            row.className = 'citation-source-item';
+            row.innerHTML = `
+                <span class="citation-source-label">${escapeHtml(label)}</span>
+                <span class="citation-source-name">${escapeHtml(ss.session_name)}</span>
+            `;
+            citBox.appendChild(row);
+        });
+
+        msgDiv.appendChild(citBox);
+    }
+
+    // Timestamp
+    const meta = document.createElement('div');
+    meta.className = 'message-meta';
+    meta.textContent = new Date().toLocaleTimeString();
+    msgDiv.appendChild(meta);
+
+    chatArea.appendChild(msgDiv);
+    chatArea.scrollTop = chatArea.scrollHeight;
+
+    chatHistory.push({ role: 'assistant', text: rawAnswer });
+}
+
+// Replace [SOURCE N] in text with styled citation tags
+function parseCitations(text) {
+    // ── Safety net: collapse consecutive duplicate [SOURCE N] tags ──
+    // e.g. "fact. [SOURCE 1] Another fact. [SOURCE 1]"
+    // becomes "fact. Another fact. [SOURCE 1]"
+    let cleaned = text;
+
+    // Step 1: Remove [SOURCE N] that appears mid-paragraph when same tag appears again later
+    // Keep only the LAST occurrence of each [SOURCE N] per paragraph block
+    cleaned = cleaned.replace(/(\[SOURCE\s+\d+\])\s*\n/gi, '$1\n'); // normalize
+    // Collapse repeated same-source tags within same paragraph
+    cleaned = cleaned.replace(/(\[SOURCE\s+(\d+)\])(.*?)(\[SOURCE\s+\2\])/gis, '$3$4');
+    // Run twice to catch overlapping cases
+    cleaned = cleaned.replace(/(\[SOURCE\s+(\d+)\])(.*?)(\[SOURCE\s+\2\])/gis, '$3$4');
+
+    // Step 2: Convert markdown and inject badges
+    let html = formatMarkdown(cleaned);
+
+    // Replace [SOURCE N] patterns with styled badge
+    html = html.replace(/\[SOURCE\s+(\d+)\]/gi, (match, num) => {
+        // Find the session name for this source number
+        const idx     = parseInt(num) - 1;
+        const session = sessionSummaries[idx];
+        const tip     = session ? session.session_name : `Source ${num}`;
+        return `<span class="citation-tag" title="${escapeHtml(tip)}">📌 SOURCE ${num}</span>`;
+    });
+
+    return html;
+}
+
+function extractUsedSourceLabels(text) {
+    const matches = text.match(/\[SOURCE\s+\d+\]/gi) || [];
+    return [...new Set(matches.map(m => m.toUpperCase().trim()))];
+}
+
+function addMessageToChat(role, text, isError = false) {
+    const chatArea = document.getElementById('chatArea');
+    const msgDiv   = document.createElement('div');
+    msgDiv.className = `chat-message ${role}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = `message-bubble${isError ? ' error' : ''}`;
+
+    if (role === 'assistant' && !isError) {
+        bubble.innerHTML = parseCitations(text);
+    } else if (role === 'user') {
+        bubble.textContent = text;
+    } else {
+        bubble.textContent = text;
+    }
+
+    msgDiv.appendChild(bubble);
+
+    const meta = document.createElement('div');
+    meta.className = 'message-meta';
+    meta.textContent = new Date().toLocaleTimeString();
+    msgDiv.appendChild(meta);
+
+    chatArea.appendChild(msgDiv);
+    chatArea.scrollTop = chatArea.scrollHeight;
+    chatHistory.push({ role, text });
+}
+
+function formatTextToHTML(text) {
+    text = text
+        .replace(/\*\*\*/g, '')
+        .replace(/\*\*/g, '')
+        .replace(/\*/g, '')
+        .replace(/__|__/g, '')
+        .replace(/\#\#\#/g, '')
+        .replace(/\#\#/g, '')
+        .replace(/\#/g, '')
+        .replace(/~~(.+?)~~/g, '$1');
+
+    let html = '';
+    const lines = text.split('\n');
+    let inParagraph = false;
+    let inOrderedList = false;
+    let inUnorderedList = false;
+
+    for (let i = 0; i < lines.length; i++) {
+        let line = lines[i].trim();
+
+        if (line === '') {
+            if (inParagraph) { html += '</p>'; inParagraph = false; }
+            if (inOrderedList) { html += '</ol>'; inOrderedList = false; }
+            if (inUnorderedList) { html += '</ul>'; inUnorderedList = false; }
+            continue;
+        }
+
+        const actionMatch = line.match(/^➤\s*(.+)/);
+        if (actionMatch) {
+            if (inParagraph) { html += '</p>'; inParagraph = false; }
+            if (inOrderedList) { html += '</ol>'; inOrderedList = false; }
+            if (inUnorderedList) { html += '</ul>'; inUnorderedList = false; }
+            html += `<div class="action-item">${actionMatch[1]}</div>`;
+            continue;
+        }
+
+        const numberedMatch = line.match(/^(\d+)[\.\)]\s+(.+)/);
+        if (numberedMatch) {
+            if (inParagraph) { html += '</p>'; inParagraph = false; }
+            if (inUnorderedList) { html += '</ul>'; inUnorderedList = false; }
+            if (!inOrderedList) { html += '<ol>'; inOrderedList = true; }
+            html += `<li>${numberedMatch[2]}</li>`;
+            continue;
+        }
+
+        const bulletMatch = line.match(/^[-•]\s+(.+)/);
+        if (bulletMatch) {
+            if (inParagraph) { html += '</p>'; inParagraph = false; }
+            if (inOrderedList) { html += '</ol>'; inOrderedList = false; }
+            if (!inUnorderedList) { html += '<ul>'; inUnorderedList = true; }
+            html += `<li>${bulletMatch[1]}</li>`;
+            continue;
+        }
+
+        if (line.match(/^[A-Z\s]{4,}:?\s*$/)) {
+            if (inParagraph) { html += '</p>'; inParagraph = false; }
+            if (inOrderedList) { html += '</ol>'; inOrderedList = false; }
+            if (inUnorderedList) { html += '</ul>'; inUnorderedList = false; }
+            html += `<h4>${line.replace(/:+$/, '')}</h4>`;
+            continue;
+        }
+
+        if (inOrderedList) { html += '</ol>'; inOrderedList = false; }
+        if (inUnorderedList) { html += '</ul>'; inUnorderedList = false; }
+
+        if (!inParagraph) { html += '<p>'; inParagraph = true; }
+        else { html += ' '; }
+        html += line;
+    }
+
+    if (inParagraph) html += '</p>';
+    if (inOrderedList) html += '</ol>';
+    if (inUnorderedList) html += '</ul>';
+
+    return html;
+}
+
+function formatMarkdown(text) {
+    let html = text;
+    // Bold
+    html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/__(.*?)__/g, '<strong>$1</strong>');
+    // Italic
+    html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
+    // Headers
+    html = html.replace(/^### (.+)$/gm, '<h4 style="color:#667eea;margin:10px 0 6px;">$1</h4>');
+    html = html.replace(/^## (.+)$/gm,  '<h3 style="color:#667eea;margin:12px 0 8px;">$1</h3>');
+    html = html.replace(/^# (.+)$/gm,   '<h2 style="color:#667eea;margin:14px 0 10px;">$1</h2>');
+    // Bullet points
+    html = html.replace(/^\s*[-•*]\s+(.+)$/gm, '<li style="margin:4px 0;">$1</li>');
+    html = html.replace(/(<li.*<\/li>)/s, '<ul style="margin:8px 0;padding-left:22px;">$1</ul>');
+    // Line breaks
+    html = html.replace(/\n\n/g, '</p><p style="margin:8px 0;">');
+    html = html.replace(/\n/g, '<br>');
+    if (!html.startsWith('<')) html = '<p style="margin:0;">' + html + '</p>';
+    return html;
+}
+
+function addLoadingIndicator() {
+    const chatArea  = document.getElementById('chatArea');
+    const loadingDiv = document.createElement('div');
+    const loadingId  = 'loading-' + Date.now();
+    loadingDiv.id    = loadingId;
+    loadingDiv.className = 'chat-message assistant';
+    loadingDiv.innerHTML = `
+        <div class="loading-indicator">
+            <span class="loading-text">Thinking</span>
+            <div class="loading-dots">
+                <div class="loading-dot"></div>
+                <div class="loading-dot"></div>
+                <div class="loading-dot"></div>
+            </div>
+        </div>`;
+    chatArea.appendChild(loadingDiv);
+    chatArea.scrollTop = chatArea.scrollHeight;
+    return loadingId;
+}
+
+function removeLoadingIndicator(id) {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+}
+
+function clearChat() {
+    if (chatHistory.length === 0) return;
+    if (confirm('Clear chat history?')) {
+        document.getElementById('chatArea').innerHTML = '';
+        chatHistory = [];
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// STATE SWITCHES
+// ═══════════════════════════════════════════════════════════════════
+function showEmptyState() {
+    document.getElementById('emptyState').style.display    = 'flex';
+    document.getElementById('preparingState').classList.remove('active');
+    document.getElementById('readyState').classList.remove('active');
+}
+
+function showPreparingState() {
+    document.getElementById('emptyState').style.display    = 'none';
+    document.getElementById('preparingState').classList.add('active');
+    document.getElementById('readyState').classList.remove('active');
+}
+
+function showReadyState() {
+    document.getElementById('emptyState').style.display    = 'none';
+    document.getElementById('preparingState').classList.remove('active');
+    document.getElementById('readyState').classList.add('active');
+
+    // Update task info bar
+    document.getElementById('taskInfoName').textContent =
+        selectedTaskName || 'Unknown Task';
+    document.getElementById('taskSessionsBadge').textContent =
+        `${selectedSessionIds.length} session${selectedSessionIds.length !== 1 ? 's' : ''}`;
+
+    // Reset summaries panel to closed
+    summariesPanelOpen = false;
+    document.getElementById('summariesContent').classList.remove('open');
+    document.getElementById('summariesToggleIcon').classList.remove('open');
+    document.getElementById('summariesToggleBtn').classList.remove('open');
+
+    // Update summaries count badge
+    const available = sessionSummaries.filter(s => s.summary_text).length;
+    document.getElementById('summariesCountBadge').textContent =
+        `${available} / ${sessionSummaries.length}`;
+}
+
+function updatePreparingDetail(msg) {
+    document.getElementById('preparingDetail').textContent = msg;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════════════════════════════════
+function escapeHtml(text) {
+    if (!text) return '';
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+}
+
+function escapeHtmlAttr(text) {
+    if (!text) return '';
+    return text.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  TTS INTEGRATION — Clean single implementation
+//  Connects to tts_server.py running at http://127.0.0.1:8007 (via /speak proxy)
+//  This is now the ONLY place that triggers TTS playback — sendQuestion()
+//  no longer calls /speak directly, avoiding double playback.
+// ═══════════════════════════════════════════════════════════════════
+
+const TTS_URL = '';  // goes through weblocal.py's /speak proxy
+let   ttsEnabled  = true;
+let   _ttsActive  = false;   // prevent double-fire guard
+
+// ── Health check on load ──────────────────────────────────────────
+window.addEventListener('load', () => {
+    renderTTSToggleButton();
+    fetch(`${TTS_URL}/health`)
+        .then(r => r.json())
+        .then(d => {
+            console.log('[TTS] Server ready:', d);
+            updateTTSStatus('online');
+        })
+        .catch(() => {
+            console.warn('[TTS] Server offline — voice playback disabled');
+            updateTTSStatus('offline');
+        });
+});
+
+// ── TTS Status indicator update ───────────────────────────────────
+function updateTTSStatus(state) {
+    const btn = document.getElementById('ttsToggleBtn');
+    if (!btn) return;
+    if (state === 'offline') {
+        btn.title = 'TTS server offline (port 8007)';
+        btn.style.opacity = '0.5';
+    }
+}
+
+// ── Speak answer: POST to TTS server, play WAV in browser ─────────
+async function speakAnswer(text) {
+    if (!ttsEnabled || _ttsActive) return;
+    // Strip citation markers like [SOURCE 1], SOURCE1 etc.
+    const clean = text
+        .replace(/\[?SOURCE\s*\d+\]?/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    if (!clean) return;
+
+    // NEW: selected Indian English / Hindi, male/female voice
+    const voiceChoice = document.getElementById('ttsVoiceSelect')?.value || 'en-IN-female';
+
+    _ttsActive = true;
+    try {
+        const res = await fetch(`${TTS_URL}/speak`, {
+            method : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body   : JSON.stringify({
+                text         : clean,
+                voice_id     : voiceChoice,   // NEW — forwarded through weblocal.py -> tts.py
+                play_speaker : true,          // also play on server speaker
+                return_audio : true           // return WAV bytes to browser
+            })
+        });
+        if (!res.ok) { console.warn('[TTS] speak failed:', res.status); return; }
+
+        const blob    = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const audio=new Audio(blobUrl);
+        await audio.play();
+
+        // Update the last assistant message's audio player
+        injectAudioPlayer(blobUrl);
+
+    } catch (e) {
+        console.warn('[TTS] Error:', e.message);
+    } finally {
+        _ttsActive = false;
+    }
+}
+
+// ── Stop any current playback ─────────────────────────────────────
+async function stopSpeaking() {
+    document.querySelectorAll('.tts-audio-player').forEach(a => { a.pause(); a.currentTime = 0; });
+    try { await fetch(`${TTS_URL}/stop`, { method: 'POST' }); } catch (_) {}
+}
+
+// ── Inject <audio> player into the latest assistant message ───────
+function injectAudioPlayer(blobUrl) {
+    // Find the most recent assistant bubble
+    const bubbles = document.querySelectorAll('.chat-message.assistant .message-bubble');
+    if (!bubbles.length) return;
+    const bubble = bubbles[bubbles.length - 1];
+
+    // Remove any existing player in this bubble
+    const old = bubble.querySelector('.tts-audio-row');
+    if (old) old.remove();
+
+    const row = document.createElement('div');
+    row.className = 'tts-audio-row';
+    row.style.cssText = `
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        padding: 8px 10px;
+        background: rgba(255,255,255,0.15);
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.2);
+    `;
+
+    const icon = document.createElement('span');
+    icon.textContent = '🔊';
+    icon.style.cssText = 'font-size:1.1em; flex-shrink:0;';
+
+    const audio = document.createElement('audio');
+    audio.className = 'tts-audio-player';
+    audio.controls  = true;
+    audio.autoplay  = true;
+    audio.src       = blobUrl;
+    audio.style.cssText = `
+        flex: 1;
+        height: 32px;
+        min-width: 0;
+        border-radius: 4px;
+        accent-color: #667eea;
+    `;
+    audio.onended = () => { URL.revokeObjectURL(blobUrl); };
+
+    row.appendChild(icon);
+    row.appendChild(audio);
+    bubble.appendChild(row);
+}
+
+// ── Override addAssistantMessage to auto-speak answers ────────────
+// Use a closure-captured reference BEFORE redefining — avoids hoisting recursion
+const _origAddAssistantMessage = addAssistantMessage;
+addAssistantMessage = function(rawAnswer, sourceSessions) {
+    _origAddAssistantMessage(rawAnswer, sourceSessions);
+    // Speak after a short delay so the DOM has settled
+    setTimeout(() => speakAnswer(rawAnswer), 150);
+};
+
+// ── Floating toggle button + voice/language selector ──────────────
+function renderTTSToggleButton() {
+    if (document.getElementById('ttsToggleBtn')) return;
+
+    // NEW: Indian English / Hindi, male/female voice selector
+    const sel = document.createElement('select');
+    sel.id    = 'ttsVoiceSelect';
+    sel.title = 'Choose answer voice/language';
+    sel.style.cssText = `
+        position       : fixed;
+        bottom         : 80px;
+        right          : 150px;
+        z-index        : 9999;
+        padding        : 8px 10px;
+        border-radius  : 14px;
+        border         : none;
+        font-weight    : 700;
+        font-size      : 0.82em;
+        cursor         : pointer;
+        box-shadow     : 0 4px 12px rgba(0,0,0,0.2);
+        background     : white;
+        color           : #374151;
+    `;
+    sel.innerHTML = `
+        <option value="en-IN-female">🇮🇳 English – Female</option>
+        <option value="en-IN-male">🇮🇳 English – Male</option>
+        <option value="hi-IN-female">🇮🇳 हिंदी – Female</option>
+        <option value="hi-IN-male">🇮🇳 हिंदी – Male</option>
+    `;
+    document.body.appendChild(sel);
+
+    const btn = document.createElement('button');
+    btn.id    = 'ttsToggleBtn';
+    btn.title = 'Toggle voice answer (TTS)';
+    btn.innerHTML = '🔊 Voice ON';
+    btn.style.cssText = `
+        position       : fixed;
+        bottom         : 80px;
+        right          : 20px;
+        background     : linear-gradient(135deg,#667eea 0%,#764ba2 100%);
+        color          : white;
+        border         : none;
+        border-radius  : 20px;
+        padding        : 8px 18px;
+        font-size      : 0.85em;
+        font-weight    : 700;
+        cursor         : pointer;
+        z-index        : 9999;
+        box-shadow     : 0 4px 12px rgba(102,126,234,0.4);
+        transition     : all 0.25s;
+    `;
+    btn.addEventListener('click', () => {
+        ttsEnabled = !ttsEnabled;
+        btn.innerHTML = ttsEnabled ? '🔊 Voice ON' : '🔇 Voice OFF';
+        btn.style.background = ttsEnabled
+            ? 'linear-gradient(135deg,#667eea 0%,#764ba2 100%)'
+            : '#6b7280';
+        btn.style.boxShadow = ttsEnabled
+            ? '0 4px 12px rgba(102,126,234,0.4)'
+            : '0 2px 6px rgba(0,0,0,0.2)';
+        if (!ttsEnabled) stopSpeaking();
+    });
+
+    document.body.appendChild(btn);
+}
+
+</script>
+</body>
+</html>
